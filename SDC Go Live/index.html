@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Pilot is go</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;800&display=swap">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:#00132f;color:#fff;font-family:"Public Sans",Arial,sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+.bg{opacity:0;transition:opacity 1.6s}.bg.on{opacity:1}#c{cursor:crosshair;touch-action:none}
+h1,#sub,.row span{text-shadow:0 2px 14px rgba(0,8,25,.75)}
+main{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;
+  padding:clamp(28px,8vh,88px) 20px clamp(18px,4vh,40px);text-align:center;pointer-events:none}
+h1{margin:0;font-weight:800;font-size:clamp(2.2rem,7vw,5rem);line-height:1.05;letter-spacing:-.02em;text-wrap:balance}
+#sub{margin:14px auto 0;font-size:clamp(1rem,2.2vw,1.35rem);color:#fff;max-width:60ch;text-wrap:balance;min-height:2.8em;line-height:1.4}
+.pad{display:flex;flex-direction:column;align-items:center;gap:22px}
+#go{pointer-events:auto;cursor:pointer;border:0;border-radius:50%;width:min(clamp(170px,30vh,250px),50vw);aspect-ratio:1;
+  font:800 clamp(1.6rem,4.4vh,2.4rem)/1.05 "Public Sans",Arial,sans-serif;color:#fff;background:#d7153a;
+  box-shadow:0 18px 0 #8a0b24,0 18px 0 12px #dfe6f0,0 26px 0 12px #8fa1bd;transition:transform .09s,box-shadow .09s}
+#go:hover{background:#e3264a}
+#go:active,#go.down{transform:translateY(14px);box-shadow:0 4px 0 #8a0b24,0 4px 0 12px #dfe6f0,0 12px 0 12px #8fa1bd}
+#go:focus-visible{outline:4px solid #8ce0ff;outline-offset:18px}
+#go.count{font-size:clamp(4rem,13vh,6.5rem)}
+.row{background:#00132fb8;border-radius:6px;padding:10px 14px;display:flex;gap:18px;align-items:center;margin-top:22px;font-size:.9rem;color:#fff;flex-wrap:wrap;justify-content:center}
+.row button{pointer-events:auto;cursor:pointer;background:#00132fcc;border:1px solid #a9bfe0;border-radius:4px;color:#fff;font:600 .9rem "Public Sans",Arial,sans-serif;padding:9px 14px}
+.row button:focus-visible{outline:3px solid #8ce0ff;outline-offset:2px}
+</style>
+</head>
+<body>
+<canvas class="bg" aria-hidden="true"></canvas><canvas class="bg" aria-hidden="true"></canvas>
+<canvas id="c" aria-hidden="true"></canvas>
+<main>
+  <div aria-live="polite"><h1 id="h">Ready to go live?</h1><p id="sub">One button. No pressure. Tap or drag the sky to warm up.</p></div>
+  <div class="pad">
+    <button id="go">GO<br>LIVE</button>
+    <div class="row"><button id="snd" aria-pressed="true">Sound on</button><button id="sky">Change the sky</button><span>Just for fun. Not connected to anything.</span></div>
+  </div>
+</main>
+<script>
+const $=i=>document.getElementById(i),c=$('c'),x=c.getContext('2d'),go=$('go');
+const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const COL=['#ff4d6d','#8ce0ff','#ffffff','#ffd166','#7ee2a8','#b79cff'];
+const R=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.random()*a.length|0];
+let W,H,P=[],K=[],stars=[],showEnd=0,next=0,skyAt=0,presses=0,sound=true,ac;
+function size(){const d=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;c.width=W*d;c.height=H*d;x.setTransform(d,0,0,d,0,0);
+  stars=Array.from({length:Math.round(W*H/7000)},()=>[R(0,W),R(0,H*.65),R(.8,2),R(.25,.9)]);paint(BG[cur],scene)}
+// skies: each one is a gradient plus a silhouette, crossfaded between two canvases
+const BG=document.querySelectorAll('.bg');let cur=0,scene=0;
+const SKY=[
+ {c:['#00132f','#00265e','#28508f'],land:'#000b1d',draw:bridge},
+ {c:['#2a0f45','#8c2355','#f0804a'],land:'#1d0a2c',draw:school},
+ {c:['#02201f','#045c55','#3fae86'],land:'#01120f',draw:hills,aurora:1},
+ {c:['#170b3d','#4a2391','#b65fc0'],land:'#0b0524',draw:city},
+ {c:['#07243f','#0e5a80','#f0b56a'],land:'#04182a',draw:trees}];
+function hill(q,y,a,f,o){q.beginPath();q.moveTo(0,H);for(let i=0;i<=W+20;i+=20)q.lineTo(i,y+Math.sin(i/W*f+o)*a);q.lineTo(W,H);q.fill()}
+function lit(q,X,Y,w,h,gx,gy){q.save();q.fillStyle='#ffd166';for(let i=X+gx;i<X+w-gx*.8;i+=gx*1.9)for(let j=Y+gy;j<Y+h-gy;j+=gy*2)if(Math.random()<.55){q.globalAlpha=R(.45,.95);q.fillRect(i,j,gx*.9,gy)}q.restore()}
+function bridge(q){const y=H*.86,l=W*.14,r=W*.86,m=W/2,t=Math.min(H*.3,W*.24);q.fillRect(0,y,W,H*.022);q.strokeStyle=q.fillStyle;
+  const A=(p,k)=>y-k*4*p*(1-p);
+  for(const [k,w] of [[t,9],[t*.78,6]]){q.lineWidth=w;q.beginPath();for(let p=0;p<=1.001;p+=.02)q.lineTo(l+(r-l)*p,A(p,k));q.stroke()}
+  q.lineWidth=2.5;for(let i=1;i<28;i++){const p=i/28,X=l+(r-l)*p;q.beginPath();q.moveTo(X,y);q.lineTo(X,A(p,t));q.lineTo(l+(r-l)*(p+1/28),A(Math.min(1,p+1/28),t*.78));q.stroke()}
+  for(const X of [l,r])q.fillRect(X-W*.018,y-H*.09,W*.036,H*.2);
+  q.save();q.globalAlpha=.55;q.fillRect(0,H*.95,W,H*.05);q.restore();
+  q.fillStyle='#ffd166';for(let i=0;i<W;i+=34)q.fillRect(i,y-3,3,3)}
+function school(q){hill(q,H*.9,H*.012,7,1);const w=Math.min(W*.92,980),X=(W-w)/2,y=H*.74,h=H*.2;
+  q.fillRect(X,y,w,h);q.beginPath();q.moveTo(X-14,y);q.lineTo(X+w*.06,y-H*.07);q.lineTo(X+w*.94,y-H*.07);q.lineTo(X+w+14,y);q.fill();
+  const t=w*.13;q.fillRect(X+w*.08,y-H*.17,t,H*.2);q.beginPath();q.moveTo(X+w*.08-8,y-H*.17);q.lineTo(X+w*.08+t/2,y-H*.25);q.lineTo(X+w*.08+t+8,y-H*.17);q.fill();
+  q.fillRect(X+w*.86,y-H*.27,4,H*.22);q.fillRect(X+w*.86,y-H*.27,w*.06,H*.045);
+  lit(q,X,y,w,h,w*.022,H*.026);q.fillStyle='#ffe9b8';q.beginPath();q.arc(X+w*.08+t/2,y-H*.12,t*.24,0,7);q.fill()}
+function hills(q){q.globalAlpha=.45;hill(q,H*.72,H*.06,9,.4);q.globalAlpha=.7;hill(q,H*.8,H*.045,12,2);q.globalAlpha=1;hill(q,H*.9,H*.03,8,4)}
+function city(q){const f=q.fillStyle;for(let X=0;X<W;){const w=R(46,96),h=H*R(.1,.32);q.fillStyle=f;q.fillRect(X,H-h,w+1,h);lit(q,X,H-h,w,h,8,8);X+=w}}
+function trees(q){hill(q,H*.9,H*.02,6,0);for(let i=0;i<W/75;i++){const X=R(0,W),h=H*R(.1,.24),y=H*.92;q.fillRect(X-3,y-h,6,h);for(let j=0;j<6;j++){q.beginPath();q.ellipse(X+R(-h*.3,h*.3),y-h+R(-h*.15,h*.2),h*.24,h*.12,0,0,7);q.fill()}}}
+function paint(cv,n){const s=SKY[n],q=cv.getContext('2d');cv.width=W;cv.height=H;const g=q.createLinearGradient(0,0,0,H);s.c.forEach((k,i)=>g.addColorStop([0,.55,1][i],k));
+  q.fillStyle=g;q.fillRect(0,0,W,H);q.fillStyle='#fff';for(const t of stars){q.globalAlpha=t[3]*(1-t[1]/H);q.fillRect(t[0],t[1],t[2],t[2])}
+  if(s.aurora)for(let i=0;i<W;i++){const y=H*(.3+.1*Math.sin(i/W*8)+.03*Math.sin(i/W*31)),h=H*(.22+.06*Math.sin(i/W*19)),a=q.createLinearGradient(0,y-h,0,y);
+    a.addColorStop(0,'#5effc000');a.addColorStop(.8,'#5effc0');a.addColorStop(1,'#5effc000');q.globalAlpha=.28;q.fillStyle=a;q.fillRect(i,y-h,1,h)}
+  q.globalAlpha=1;q.fillStyle=s.land;s.draw(q)}
+function nextSky(){scene=(scene+1)%SKY.length;const o=cur;cur=1-cur;paint(BG[cur],scene);BG[cur].classList.add('on');BG[o].classList.remove('on')}
+let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(size,120)});size();BG[0].classList.add('on');
+
+// sound: all synthesised, only starts after a press
+function noise(t,len,f0,f1,v){const b=ac.createBuffer(1,ac.sampleRate*len,ac.sampleRate),d=b.getChannelData(0);
+  for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,2.4);
+  const s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();s.buffer=b;f.type='lowpass';
+  f.frequency.setValueAtTime(f0,t);f.frequency.exponentialRampToValueAtTime(f1,t+len);g.gain.value=v;s.connect(f).connect(g).connect(ac.destination);s.start(t)}
+function tone(f,t,len,v,type='triangle'){const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.value=f;
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.015);g.gain.exponentialRampToValueAtTime(.0001,t+len);
+  o.connect(g).connect(ac.destination);o.start(t);o.stop(t+len)}
+const snd=f=>{if(sound&&ac)f(ac.currentTime)};
+const bang=()=>snd(t=>noise(t,R(.7,1.2),R(700,1500),60,R(.12,.24)));
+const fanfare=()=>snd(t=>[[392,0],[523,.14],[659,.28],[784,.42],[659,.62],[784,.76]].forEach(([f,d],i)=>{
+  tone(f,t+d,i==5?1.3:.22,.13);tone(f/2,t+d,i==5?1.3:.22,.08)}));
+
+function rocket(tx,ty,text){const x0=tx+R(-60,60),fr=R(48,62);
+  K.push({x:x0,y:H,tx,ty,x0,f:0,n:fr,text,col:pick(COL)})}
+function spark(x,y,vx,vy,col,life,g=.045,drag=.975,s=2){if(P.length<3500)P.push({x,y,vx,vy,col,life,max:life,g,drag,s})}
+function burst(k){bang();const m=Math.min(W,H)/800+.35;
+  if(k.text)return words(k);
+  const kind=Math.random(),a=k.col,b=pick(COL);
+  if(kind<.25){const q=R(.4,1);for(let i=0;i<70;i++){const t=i/70*6.283;spark(k.x,k.y,Math.cos(t)*6*m,Math.sin(t)*6*m*q,a,70)}
+    for(let i=0;i<40;i++){const t=R(0,6.283),v=R(0,2.6)*m;spark(k.x,k.y,Math.cos(t)*v,Math.sin(t)*v,b,60)}}
+  else if(kind<.45)for(let i=0;i<110;i++){const t=R(0,6.283),v=R(1,5.5)*m;spark(k.x,k.y,Math.cos(t)*v,Math.sin(t)*v,'#ffd166',R(90,140),.04,.965,1.7)}
+  else for(let i=0;i<140;i++){const t=R(0,6.283),v=Math.sqrt(Math.random())*7*m;spark(k.x,k.y,Math.cos(t)*v,Math.sin(t)*v,i%3?a:b,R(55,90))}}
+// a shell whose sparks fly out and settle into a word
+function words(k){const o=document.createElement('canvas'),q=o.getContext('2d'),fs=Math.min(W*.26,H*.3,260);
+  o.width=W;o.height=fs*1.3;q.font=`800 ${fs}px "Public Sans",Arial,sans-serif`;q.textAlign='center';q.textBaseline='middle';q.fillText(k.text,W/2,o.height/2);
+  const d=q.getImageData(0,0,o.width,o.height).data,st=Math.max(5,fs/26|0);
+  for(let j=0;j<o.height;j+=st)for(let i=0;i<W;i+=st)if(d[(j*o.width+i)*4+3]>128)
+    P.push({x:k.x,y:k.y,hx:i,hy:k.y-o.height/2+j,vx:0,vy:0,col:pick(['#c98a1e','#d9a030','#b8323f']),life:190,max:190,g:.03,drag:.98,s:st*.42})}
+
+let last=0,acc=0;
+function step(now){
+  if(now<showEnd&&now>skyAt){nextSky();skyAt=now+4500}
+  if(now<showEnd&&now>next){const n=calm?1:(showEnd-now<2500?3:Math.random()<.35?2:1);
+    for(let i=0;i<n;i++)rocket(R(W*.1,W*.9),R(H*.1,H*.5));next=now+(calm?1500:showEnd-now<2500?230:R(330,650))}
+  K=K.filter(k=>{k.f++;const p=Math.min(1,k.f/k.n),e=1-(1-p)*(1-p);k.x=k.x0+(k.tx-k.x0)*e;k.y=H+(k.ty-H)*e;
+    spark(k.x,k.y,R(-.4,.4),R(.3,1.4),'#ffd9a0',18,.02,.97,1.4);if(p>=1){burst(k);return false}return true});
+  P=P.filter(p=>{if(p.hx!==undefined&&p.life>70){p.x+=(p.hx-p.x)*.11;p.y+=(p.hy-p.y)*.11}
+    else{p.vx*=p.drag;p.vy=p.vy*p.drag+p.g;p.x+=p.vx;p.y+=p.vy}return --p.life>0})}
+function frame(now){
+  acc=Math.min(acc+now-last,60);last=now;let moved=false;
+  while(acc>=16.6){step(now);acc-=16.6;moved=true}
+  if(moved){x.globalCompositeOperation='destination-out';x.globalAlpha=.24;x.fillStyle='#000';x.fillRect(0,0,W,H);
+    x.globalCompositeOperation='lighter';
+    for(const p of P){x.globalAlpha=Math.min(1,p.life/p.max*1.6);x.fillStyle=p.col;x.beginPath();x.arc(p.x,p.y,p.s,0,6.283);x.fill()}
+    x.globalAlpha=1}
+  requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+
+const LINES=['Champagne is not included in the pilot scope.','Still live. Even more live than before.','You can stop now. (Please don’t.)','Three go lives in one day. A department record.','At this point it is just a fireworks button.'];
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+go.onclick=async()=>{if(go.disabled)return;
+  wake();
+  go.disabled=true;go.classList.add('down','count');$('h').textContent='Here we go';$('sub').textContent='Everyone look busy.';
+  for(const n of [3,2,1]){go.textContent=n;snd(t=>tone(n==1?880:587,t,.25,.14));await wait(800)}
+  go.classList.remove('down','count');go.innerHTML='AGAIN!';
+  $('h').textContent='Pilot is go!';$('sub').textContent=LINES[Math.min(presses++,LINES.length-1)];
+  fanfare();const now=performance.now();showEnd=now+14000;next=now+1500;skyAt=now;rocket(W/2,H*.44,'GO!');
+  await wait(2500);go.disabled=false};
+// tap the sky for a rocket, drag for a sparkler
+let held=false;
+function wake(){try{ac=ac||new(window.AudioContext||webkitAudioContext)();ac.resume()}catch(e){}}
+c.onpointerdown=e=>{wake();held=true;rocket(e.clientX,e.clientY)};
+addEventListener('pointerup',()=>held=false);addEventListener('pointercancel',()=>held=false);
+c.onpointermove=e=>{if(held)for(let i=0;i<7;i++)spark(e.clientX,e.clientY,R(-2,2),R(-2,2),pick(COL),R(25,55),.06,.96,1.8)};
+$('sky').onclick=nextSky;
+$('snd').onclick=()=>{sound=!sound;$('snd').textContent=sound?'Sound on':'Sound off';$('snd').setAttribute('aria-pressed',sound)};
+</script>
+</body>
+</html>
